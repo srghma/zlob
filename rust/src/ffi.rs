@@ -935,19 +935,42 @@ unsafe fn allocate_zlob_results(mut paths: Vec<String>, pzlob: *mut zlob_t) {
     if pzlob.is_null() {
         return;
     }
-    let mut pathv: Vec<*mut c_char> = Vec::new();
-    let mut pathlens: Vec<usize> = Vec::new();
-
-    for path in &mut paths {
-        let len = path.len();
-        let c_str = std::ffi::CString::new(path.as_str()).unwrap();
-        pathv.push(c_str.into_raw());
-        pathlens.push(len);
-    }
-
     unsafe {
-        (*pzlob).zlo_pathc = pathv.len();
+        let is_append = ((*pzlob).zlo_flags & ZLOB_APPEND) != 0;
+        if is_append && (*pzlob).zlo_pathc > 0 && !(*pzlob).zlo_pathv.is_null() {
+            let count = (*pzlob).zlo_pathc;
+            let mut pathv = Vec::from_raw_parts((*pzlob).zlo_pathv, count, count);
+            let mut pathlens = Vec::from_raw_parts((*pzlob).zlo_pathlen, count, count);
 
+            for path in &mut paths {
+                let len = path.len();
+                let c_str = std::ffi::CString::new(path.as_str()).unwrap();
+                pathv.push(c_str.into_raw());
+                pathlens.push(len);
+            }
+
+            (*pzlob).zlo_pathc = pathv.len();
+            let mut pathv_boxed = pathv.into_boxed_slice();
+            (*pzlob).zlo_pathv = pathv_boxed.as_mut_ptr();
+            std::mem::forget(pathv_boxed);
+
+            let mut pathlens_boxed = pathlens.into_boxed_slice();
+            (*pzlob).zlo_pathlen = pathlens_boxed.as_mut_ptr();
+            std::mem::forget(pathlens_boxed);
+            return;
+        }
+
+        let mut pathv: Vec<*mut c_char> = Vec::new();
+        let mut pathlens: Vec<usize> = Vec::new();
+
+        for path in &mut paths {
+            let len = path.len();
+            let c_str = std::ffi::CString::new(path.as_str()).unwrap();
+            pathv.push(c_str.into_raw());
+            pathlens.push(len);
+        }
+
+        (*pzlob).zlo_pathc = pathv.len();
         let mut pathv_boxed = pathv.into_boxed_slice();
         (*pzlob).zlo_pathv = pathv_boxed.as_mut_ptr();
         std::mem::forget(pathv_boxed);
@@ -2006,6 +2029,10 @@ fn process_task(
         active_rules.clone()
     };
 
+    let mut local_entries = Vec::new();
+    let mut local_paths = Vec::new();
+    let mut local_queue = Vec::new();
+
     for entry_res in entries {
         if shared.aborted.load(Ordering::SeqCst) {
             return;
@@ -2143,19 +2170,24 @@ fn process_task(
             }
 
             if cb.0.is_none() {
-                let mut inner = shared.inner.lock().unwrap();
-                inner.entries.push(walk_entry);
-                inner.paths.push(path_c);
+                local_entries.push(walk_entry);
+                local_paths.push(path_c);
             }
         }
 
         if is_dir && !skip_descend && (max_depth == 0 || (depth + 1) < max_depth) {
             if !can_prune_dir(&rel_path, literal_prefix) {
-                let mut inner = shared.inner.lock().unwrap();
-                inner.queue.push_back((entry_path, depth + 1, next_active_rules.clone()));
-                shared.condvar.notify_all();
+                local_queue.push((entry_path, depth + 1, next_active_rules.clone()));
             }
         }
+    }
+
+    if !local_entries.is_empty() || !local_queue.is_empty() {
+        let mut inner = shared.inner.lock().unwrap();
+        inner.entries.extend(local_entries);
+        inner.paths.extend(local_paths);
+        inner.queue.extend(local_queue);
+        shared.condvar.notify_all();
     }
 }
 
