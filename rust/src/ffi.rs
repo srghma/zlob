@@ -775,6 +775,7 @@ fn expand_tilde(pattern: &str, flags: ZlobFlags) -> Option<String> {
 // Pure Rust Gitignore matching logic
 // ---------------------------------------------------------------------------
 
+#[derive(Clone, Debug)]
 pub struct PureIgnoreRules {
     pub by_dir: HashMap<String, Vec<GitignorePattern>>,
     pub extra: Option<Vec<GitignorePattern>>,
@@ -1275,7 +1276,11 @@ pub unsafe extern "C" fn zlob_pattern_matches(
     if p.is_null() {
         return 0;
     }
-    let path_bytes = unsafe { std::slice::from_raw_parts(path as *const u8, path_len) };
+    let path_bytes = if path.is_null() || path_len == 0 {
+        &[]
+    } else {
+        unsafe { std::slice::from_raw_parts(path as *const u8, path_len) }
+    };
     let path_str = std::str::from_utf8(path_bytes).unwrap_or("");
     let zflags = ZlobFlags::from_bits_truncate(flags);
 
@@ -2218,7 +2223,7 @@ pub unsafe extern "C" fn zlob_ignore_rules_match_path(rules: *mut c_void, path: 
         if full_path.symlink_metadata().is_err() {
             return 1;
         }
-        let is_dir = full_path.is_dir() || normalized.ends_with('/') || full_path.metadata().map(|m| m.is_dir()).unwrap_or(false);
+        let is_dir = full_path.symlink_metadata().map(|m| m.is_dir()).unwrap_or_else(|_| normalized.ends_with('/'));
         if ir.is_ignored(&full_path, is_dir) {
             1
         } else {
@@ -2567,6 +2572,13 @@ pub unsafe extern "C" fn zlob_walk_result_ignore_rules(
             return std::ptr::null_mut();
         }
         let storage = &*((*result)._storage as *const WalkStorage);
-        storage.rules.unwrap_or(std::ptr::null_mut()) as *mut c_void
+        if let Some(rules_ptr) = storage.rules {
+            if !rules_ptr.is_null() {
+                let rules_ref = &*(rules_ptr as *const PureIgnoreRules);
+                let cloned = Box::new(rules_ref.clone());
+                return Box::into_raw(cloned) as *mut c_void;
+            }
+        }
+        std::ptr::null_mut()
     }
 }
