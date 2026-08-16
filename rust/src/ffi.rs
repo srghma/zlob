@@ -63,20 +63,17 @@ pub const ZLOB_META_UID: u32 = 1 << 8;
 pub const ZLOB_META_GID: u32 = 1 << 9;
 pub const ZLOB_META_ALL: u32 = 0x3FF;
 
-#[repr(C)]
 pub struct zlob_dirent_t {
     pub d_name: *const c_char,
     pub d_type: c_uchar,
 }
 
-#[repr(C)]
 #[derive(Copy, Clone)]
 pub struct zlob_slice_t {
     pub ptr: *const c_uchar,
     pub len: usize,
 }
 
-#[repr(C)]
 pub struct zlob_t {
     pub zlo_pathc: usize,
     pub zlo_pathv: *mut *mut c_char,
@@ -89,7 +86,6 @@ pub struct zlob_t {
     pub zlo_closedir: Option<unsafe extern "C" fn(dir: *mut c_void)>,
 }
 
-#[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct zlob_indices_t {
     pub indices: *mut usize,
@@ -1594,7 +1590,6 @@ pub unsafe extern "C" fn zlob_match_paths_indices_at_slice(
 // Pure Rust Directory Walker Implementation
 // ---------------------------------------------------------------------------
 
-#[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct zlob_walk_options_t {
     pub flags: u32,
@@ -1607,7 +1602,6 @@ pub struct zlob_walk_options_t {
     pub extra_ignore: *const c_char,
 }
 
-#[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct zlob_walk_entry_t {
     pub path: *const c_char,
@@ -1630,7 +1624,6 @@ pub struct zlob_walk_entry_t {
     pub gid: u32,
 }
 
-#[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct zlob_walk_result_t {
     pub entries: *mut zlob_walk_entry_t,
